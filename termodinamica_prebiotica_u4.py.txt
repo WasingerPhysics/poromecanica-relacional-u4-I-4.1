@@ -1,0 +1,105 @@
+
+import numpy as np
+from scipy.sparse import csr_matrix
+import matplotlib.pyplot as plt
+
+MU_FRICCION = 0.0350
+GAMMA_UNI = 0.0100
+ALPHA_VACIO = 0.9965
+ALPHA_ECOMP = 1.0 / 137.035999
+GAMMA_ROBIN = 1.5000
+BETA_POZO = 0.1700
+PHI_AUREO = (1.0 + np.sqrt(5.0)) / 2.0
+
+MU_UNIF = MU_FRICCION + ALPHA_ECOMP
+LAMBDA_LOG = float(np.log(1.0 / GAMMA_UNI))
+OMEGA_GARGANTA = ALPHA_VACIO - (LAMBDA_LOG * MU_UNIF)
+VENTANA_AUREA = 1.0 / (PHI_AUREO ** 2)
+XI_RUPTURA = float(OMEGA_GARGANTA + (BETA_POZO / 2.0) + (MU_FRICCION * 0.665))
+
+ciclos_hs = np.linspace(0.0, 50.0, 151)
+longitud_markov = 4.0 + 3.5 * (1.0 - np.exp(-0.15 * ciclos_hs))
+longitud_memoria_u4 = 4.0 + 96.0 * (1.0 - np.exp(-OMEGA_GARGANTA * 0.085 * ciclos_hs)) ** (1.0 / (1.0 - BETA_POZO))
+
+long_max_markov = float(longitud_markov.item(-1))
+long_max_u4 = float(longitud_memoria_u4.item(-1))
+
+flujo_libre_j = np.linspace(0.05, 1.00, 160)
+exceso_enantiomerico = 100.0 * np.tanh(OMEGA_GARGANTA * 5.8 * np.maximum(0.0, flujo_libre_j - VENTANA_AUREA)) / np.tanh(OMEGA_GARGANTA * 5.8 * (1.0 - VENTANA_AUREA))
+umbral_quiral_j = float(flujo_libre_j.item(int(np.flatnonzero(exceso_enantiomerico > 50.0).item(0))))
+ee_en_garganta = float(np.interp(OMEGA_GARGANTA, flujo_libre_j, exceso_enantiomerico))
+
+tasa_mutacion = np.logspace(-3.0, -1.0, 140)
+sigma_ventaja = 2.71828
+l_eigen_clasico = np.log(sigma_ventaja) / tasa_mutacion
+factor_correccion_caputo = 1.0 / (BETA_POZO ** GAMMA_ROBIN)
+l_eigen_memoria_u4 = l_eigen_clasico * factor_correccion_caputo
+
+l_clasico_mu001 = float(np.interp(0.01, tasa_mutacion, l_eigen_clasico))
+l_u4_mu001 = float(np.interp(0.01, tasa_mutacion, l_eigen_memoria_u4))
+
+flujo_lipidos = np.linspace(0.10, 1.15, 160)
+estabilidad_esferica = 100.0 / (1.0 + np.exp(OMEGA_GARGANTA * 14.5 * (flujo_lipidos - OMEGA_GARGANTA)))
+umbral_fision_vesicula = float(flujo_lipidos.item(int(np.flatnonzero(estabilidad_esferica < 50.0).item(0))))
+
+print("=" * 78)
+print("   TERMODINÁMICA PREBIÓTICA Y ORIGEN DE LA VIDA (MODELO U4 - I-4.1)")
+print("=" * 78)
+print(f"1. POLIMERIZACIÓN FUERA DEL EQUILIBRIO (CICLOS HÚMEDO-SECO DEAMER/HUD):")
+print(f"   Longitud Media Markoviana (Sin memoria): <L> = {long_max_markov:.1f} monómeros")
+print(f"--> LONGITUD MEDIA CON MEMORIA U4 (β=0.17): <L> = {long_max_u4:.1f} monómeros (Supresión hidrólisis)")
+print("-" * 78)
+print(f"2. RUPTURA ESPONTÁNEA DE SIMETRÍA QUIRAL (REACCIÓN DE SOAI):")
+print(f"--> UMBRAL BIFURCACIÓN QUIRAL (ee > 50%) : Flujo J = {umbral_quiral_j:.3f} (Ventana Áurea 1/φ² = {VENTANA_AUREA:.3f})")
+print(f"    Homoquiralidad en Garganta (Ω=0.8017) : ee = {ee_en_garganta:.1f} %")
+print("-" * 78)
+print(f"3. RELAJACIÓN UMBRAL DE ERROR DE EIGEN (NO-MARKOVIANIDAD CAPUTO):")
+print(f"   Factor Amplificación Relacional U4     : {factor_correccion_caputo:.2f}x (1 / β_pozo^γ_Robin)")
+print(f"--> LONGITUD VIABLE EN μ = 0.01           : L_U4 = {l_u4_mu001:.0f} nt vs. L_clásico = {l_clasico_mu001:.0f} nt")
+print("-" * 78)
+print(f"4. INESTABILIDAD CUADRUPOLAR (l=2) Y FISIÓN DE VESÍCULAS (SZOSTAK):")
+print(f"--> UMBRAL ESTRANGULACIÓN Y FISIÓN (l=2)  : Flujo lipídico = {umbral_fision_vesicula:.3f} (Invariante Ω = {OMEGA_GARGANTA:.4f})")
+print("=" * 78)
+
+fig1 = plt.figure(figsize=(13.5, 4.9), dpi=300)
+
+ax1 = fig1.add_subplot(1, 2, 1)
+ax1.plot(ciclos_hs, longitud_markov, '--', color='gray', lw=2.1, label=f'Equilibrio Hidrolítico Markoviano (<L> = {long_max_markov:.1f} nt)')
+ax1.plot(ciclos_hs, longitud_memoria_u4, '-', color='navy', lw=2.5, label=f'Ciclos Húmedo-Seco con Memoria $U_4$ (<L> = {long_max_u4:.1f} nt)')
+ax1.set_title('A. Polimerización Prebiótica y Histéresis Estructural ($U_4$)')
+ax1.set_xlabel('Número de Ciclos Termodinámicos Húmedo-Seco $N$'); ax1.set_ylabel('Longitud Media de Polímero $\\langle L \\rangle$ [Monómeros]')
+ax1.set_ylim(0, 110); ax1.legend(fontsize=7.3, loc='lower right'); ax1.grid(True, alpha=0.3)
+
+ax2 = fig1.add_subplot(1, 2, 2)
+ax2.plot(flujo_libre_j, exceso_enantiomerico, '-', color='purple', lw=2.5, label='Exceso Enantiomérico $\\eta$ (Bifurcación Quiral Soai) [%]')
+ax2.axvline(VENTANA_AUREA, color='forestgreen', ls='--', lw=1.7, label=f'Bifurcación Pitchfork ($1/\\phi^2 = {VENTANA_AUREA:.3f}$)')
+ax2.axvline(OMEGA_GARGANTA, color='darkorange', ls=':', lw=1.7, label=f'Saturación Homoquiral ($\\Omega$ = {OMEGA_GARGANTA:.4f})')
+ax2.set_title('B. Ruptura Espontánea de Simetría Quiral (Homoquiralidad)')
+ax2.set_xlabel('Flujo de Energía Libre Autocatalítico $J_{libre}$ [u.a.]'); ax2.set_ylabel('Exceso Enantiomérico $|\\eta|$ [%]')
+ax2.set_ylim(-5, 108); ax2.legend(fontsize=7.2, loc='lower right'); ax2.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.savefig('fig1_polimerizacion_quiralidad_u4.png', dpi=300)
+plt.close(fig1)
+
+fig2 = plt.figure(figsize=(13.5, 4.9), dpi=300)
+
+ax2a = fig2.add_subplot(1, 2, 1)
+ax2a.loglog(tasa_mutacion, l_eigen_clasico, '--', color='crimson', lw=2.2, label=r'Límite Clásico de Eigen ($L_{max} = \ln\sigma_0 / \mu$)')
+ax2a.loglog(tasa_mutacion, l_eigen_memoria_u4, '-', color='teal', lw=2.6, label=f'Umbral Corregido por Memoria $U_4$ ({factor_correccion_caputo:.1f}x)')
+ax2a.axvline(0.01, color='black', ls=':', lw=1.5, label=f'Mutación Prebiótica $\\mu=0.01$ ($L_{{U4}}={l_u4_mu001:.0f}$ nt)')
+ax2a.set_title('A. Relajación del Umbral de Error de Eigen en Poros ($U_4$)')
+ax2a.set_xlabel(r'Tasa de Mutación Prebiótica por Base $\mu$'); ax2a.set_ylabel('Longitud Genómica Viable $L_{max}$ [Nucleótidos]')
+ax2a.legend(fontsize=7.2, loc='lower left'); ax2a.grid(True, which='both', alpha=0.3)
+
+ax2b = fig2.add_subplot(1, 2, 2)
+ax2b.plot(flujo_lipidos, estabilidad_esferica, '-', color='navy', lw=2.5, label='Estabilidad Esférica de Vesícula ($l=0$) [%]')
+ax2b.axvline(umbral_fision_vesicula, color='crimson', ls='--', lw=1.8, label=f'Inestabilidad Cuadrupolar $l=2$ / Fisión ($\\Omega = {umbral_fision_vesicula:.3f}$)')
+ax2b.axhline(50.0, color='gray', ls=':', lw=1.5, label='Umbral División Simétrica ($A_{int}$ conservado)')
+ax2b.set_title('B. Inestabilidad Morfológica y Fisión de Protocélulas')
+ax2b.set_xlabel(r'Tasa Normalizada de Incorporación de Lípidos $\dot{A}_{lip}$'); ax2b.set_ylabel('Cohesión de Frontera Canham-Helfrich [%]')
+ax2b.set_ylim(0, 108); ax2b.legend(fontsize=7.2, loc='lower left'); ax2b.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.savefig('fig2_eigen_fision_protocelulas_u4.png', dpi=300)
+plt.close(fig2)
